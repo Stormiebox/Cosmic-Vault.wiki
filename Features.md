@@ -137,6 +137,24 @@ Acts as a formal dependency target that future Cosmic modules can safely referen
 Stabilizes cross-mod expectations and drastically reduces maintenance fragmentation over time.
 </details>
 
+### 6) Shared Server Data Contracts
+<details>
+<summary><b>Click to expand details</b></summary>
+
+**What it does:**
+Provides universal, cached data payloads to the global `Server()` object to prevent expensive API loops across multiple mods.
+
+**Current Contracts:**
+- **Faction Index API:** Safely scans and caches active faction indices.
+  - `Server():getValue("factions")` (string): A comma-separated string containing the canonical list of active AI, player, and alliance faction indices. Consumer scripts must unpack this string into a table.
+  - `Server():getValue("factions_ready")` (boolean): Safety flag indicating the indexer has completed its first warm-up cycle.
+  - `Server():getValue("factions_count")` (number): The total number of indexed factions.
+  - `Server():getValue("factions_last_refresh")` (number): The unpaused server runtime when the cache was last rebuilt.
+
+**Why it matters:**
+Prevents background scripts from repeatedly running expensive calculations (e.g., iterating through thousands of potential faction IDs) by providing a single, highly performant source of truth for all Cosmic mods.
+</details>
+
 ---
 
 ## Integration Guidelines

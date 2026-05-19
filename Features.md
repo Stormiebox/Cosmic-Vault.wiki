@@ -1,5 +1,7 @@
 # Cosmic Vault - Detailed Features
 
+<img width="1200" height="400" alt="GitHubWiki_CV_Thumb" src="https://github.com/user-attachments/assets/6e1163e5-33c1-4e7f-b5f5-e204a450bea4" />
+
 Welcome to the **Cosmic Vault** official wiki! This page contains the full, detailed documentation for the shared foundation layer of the **Cosmic** mod series.
 
 **Cosmic Vault** is intended to centralize reusable code, configuration patterns, and shared assets so other mods in the series can:

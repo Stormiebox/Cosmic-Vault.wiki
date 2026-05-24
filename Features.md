@@ -252,7 +252,7 @@ This strict separation improves:
 
 - **Cosmic Vault** is strictly an additive foundation, not a hard gameplay override system.
 - Shared helper interfaces will remain conservative and backward-aware.
-- We actively avoid tight coupling that would force runtime failures in mixed mod stacks during update transition phases.
+- Actively avoiding tight coupling that would force runtime failures in mixed mod stacks during update transition phases.
 
 ---
 

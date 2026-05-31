@@ -1,6 +1,6 @@
-# Welcome to the Cosmic Vault Wiki
-
 <img width="1200" height="400" alt="GitHubWiki_CV_Thumb2" src="https://github.com/user-attachments/assets/1419bb37-a0c4-4b3e-8edf-6070a6d4ecaa" />
+
+# Welcome to the Cosmic Vault Wiki
 
 Welcome to the official documentation for **Cosmic Vault**! 
 

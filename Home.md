@@ -1,10 +1,12 @@
 # Welcome to the Cosmic Vault Wiki
 
+<img width="1200" height="400" alt="GitHubWiki_CV_Thumb2" src="https://github.com/user-attachments/assets/1419bb37-a0c4-4b3e-8edf-6070a6d4ecaa" />
+
 Welcome to the official documentation for **Cosmic Vault**! 
 
 Every great structure in science and philosophy begins with a solid foundation. Because Steam Workshop descriptions have strict character limits, this Wiki serves as the central hub for all the deep-dive technical details, shared libraries, and architectural rules for the Cosmic Vault. 
 
-Whether you are a player looking to troubleshoot a load order, or a fellow developer wanting to understand how the new Shared Server Data Contracts (Faction Index API) operate, you are in the right place.
+Whether you are a player looking to troubleshoot a load order, or a fellow developer wanting to understand how the new API's and Frameworks operate, you are in the right place.
 
 ### 📖 Wiki Contents
 

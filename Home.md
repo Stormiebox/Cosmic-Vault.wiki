@@ -11,6 +11,7 @@ Whether you are a player looking to troubleshoot a load order, or a fellow devel
 ### 📖 Wiki Contents
 
 * **[Features & Foundation Scope](https://github.com/Stormiebox/Cosmic-Vault/wiki/Features):** The complete technical breakdown of the shared configuration baselines, utility hubs, and server data contracts.
+* **[Modder Guide: How to utilize Cosmic Vault in your mods](https://github.com/Stormiebox/Cosmic-Vault/wiki/Modder%E2%80%90Guide):** Detailed instructions for Avorion Modders who are interested in utilizing Cosmic Vault for their projects.
 * **[Installation & Compatibility](https://github.com/Stormiebox/Cosmic-Vault):** Guidelines on integration and load orders (Redirects to the main repository page).
 * **[Steam Workshop Page](https://steamcommunity.com/sharedfiles/filedetails/?id=3727542782):** Head back to Steam to subscribe, read user discussions, or report bugs. 
 

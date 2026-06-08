@@ -77,19 +77,3 @@ local partitions = CosmicUIHorizontalProportionalSplitter(Rect(window.size), 10,
 local myLabel = window:createLabel(partitions[1], "Fixed 15px", 14)
 local myMap = window:createMap(partitions[3]) -- Uses 50% of screen
 ```
-
-## Compliance Notice: init.lua Wrappers
-When injecting your own mod logic into vanilla callbacks (like `player/init.lua`), **NEVER** overwrite the file entirely. You must wrap your code to preserve the Highlander Virtual File System.
-
-**Example of Safe Injection:**
-```lua
-local mymod_old_init = initialize
-function initialize(...)
-    if mymod_old_init then mymod_old_init(...) end
-
-    -- Your custom init logic here
-    if onServer() then
-        Player():addScriptOnce("data/scripts/player/mymod.lua")
-    end
-end
-```

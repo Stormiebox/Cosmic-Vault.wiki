@@ -1,213 +1,308 @@
-# Cosmic Vault - Modder Guide
+# 🌌 Cosmic Vault - Modder Guide
 
 Welcome to the **Cosmic Vault API Guide**! This document provides technical instructions for modders who wish to safely hook into the Cosmic series' shared systems.
 
-## 1. Player Settings API
-The `cosmicvaultplayersettings.lua` library provides a robust, fail-safe wrapper around Avorion's `Player():setValue()` system. It replaces direct `.json` file I/O (which is highly prone to server locks and sandboxing crashes on the client) with Avorion's native database.
+## 🏗️ Architecture & Best Practices
 
-### Usage
+> [!WARNING]
+> **Avorion Engine Limitations & The Highlander Pattern**
+> When injecting your own mod logic into vanilla callbacks (like `player/init.lua`), **NEVER** overwrite the file entirely. Avorion strictly follows the Highlander Virtual File System, meaning whoever overwrites the file last wins, and breaks all other mods. You must wrap your code using the shim pattern!
+> Furthermore, Avorion uses **synchronous single-threading** for its update loops. Running massive nested loops in `updateServer()` will cause catastrophic server TPS drops. Use the `CosmicVaultTask` API to offload this.
+
+> [!CAUTION]
+> **Network Desyncs & Math.Random**
+> When syncing procedurally generated content across the client/server boundaries, absolutely **never** use `math.random()`. Doing so will cause severe multiplayer desyncs. Use Avorion's deterministic `random():getInt()` engine.
+
+> [!CAUTION]
+> **Callable Security Exploits**
+> Any UI function triggered via `invokeServerFunction` must be explicitly registered using `callable()` in the server script. Missing this will not only break your UI in multiplayer, but failing to validate the incoming arguments can allow malicious clients to execute arbitrary remote code (ACE vulnerabilities).
+
+> [!TIP]
+> **API Argument Validation & Docstrings**
+> All Cosmic Vault API functions now require strict argument validation (`if not arg then return end`). When calling them, ensure you pass all required parameters as detailed by the generated docstrings in each API file.
+
+> [!TIP]
+> **Event Loop Throttling**
+> When writing background simulation scripts (e.g., `updateServer` loops), **always** define `getUpdateInterval()` to throttle execution (e.g. `return 5.0`). Running logic every single frame (0s interval) should be strictly reserved for rendering UI fading or precise physical tracking.
+
+> [!WARNING]
+> **Common Native API Errors**
+> Be highly cautious of incorrectly used API method names when using native C++ userdata objects.
+> - **Relations:** `Faction` and `Player` userdata objects do NOT have a `setRelations()` or `changeRelations()` method. You must use the global `Galaxy():setFactionRelations()` and `Galaxy():changeFactionRelations()`.
+> - **Stats & Entities:** Use `statModifier:addBaseMultiplier()` (not `modifyBaseMultiplier`). Use `entity:addMultiplyableBias()` (not `addMultiplyableFactor`).
+> - **Sectors:** `Galaxy()` does NOT have a `setFaction()` or `tryUnloadSector()` method. Sector borders are natively controlled by the stations inside them.
+> - **Blueprints:** `BlockPlan` does NOT have `plan:fromString()`. Use the global `LoadPlanFromString()`.
+> Stormbox: This is from my personal findings and debugging often.
+---
+
+## 📑 The API Library
+
+### ⚙️ 1. Player Settings API (`cosmicvaultplayersettings.lua`)
+Provides a robust, fail-safe wrapper around Avorion's `Player():setValue()` system, replacing direct `.json` file I/O which is highly prone to server locks.
 ```lua
 local PlayerSettings = include("cosmicvaultplayersettings")
-
--- To save a setting from the client (Requires invokeServerFunction)
-PlayerSettings.saveSetting("MyMod_FeatureEnabled", true)
-
--- To retrieve a setting (Safe on client or server)
-local isEnabled = PlayerSettings.getSetting("MyMod_FeatureEnabled", true) -- Second arg is the default value
+PlayerSettings.set(Player(), "MyMod", "FeatureEnabled", true)
+local isEnabled = PlayerSettings.get(Player(), "MyMod", "FeatureEnabled", true)
 ```
 
-## 2. Galactic News API
-The `cosmicvaultnews.lua` API allows any mod to permanently inject breaking news into the centralized server-wide buffer. Articles are automatically broadcast to all clients and natively appear in the `Cosmic Chronicles` Galactic News Tab.
-
-### Usage
+### 📰 2. Galactic News API (`cosmicvaultnews.lua`)
+Inject breaking news into the centralized server-wide buffer, which broadcasts to all clients natively.
 ```lua
 local CosmicVaultNews = include("cosmicvaultnews")
-
--- Publish an article (Server-side only)
 if onServer() then
-    local myArticle = {
-        title = "Massive Resource Shortage",
-        category = "Trade Crisis",
-        content = "The local faction is experiencing a severe deficit of Ogonite. Traders are rushing to exploit the margins."
-    }
-    CosmicVaultNews.publishArticle(myArticle)
-end
-```
-*Note: The server automatically caps the buffer at the latest 30 articles.*
-
-### Real-Time Client Synchronization
-The server broadcasts `onCosmicVaultNewsUpdated` locally to all connected clients. You can register for this callback in your UI script to refresh your displays seamlessly without requiring players to reopen the window.
-```lua
-if onClient() then
-    Player():registerCallback("onCosmicVaultNewsUpdated", "onNewsReceived")
+    CosmicVaultNews.publishArticle({title="Crisis", category="War", content="Invasion!"})
 end
 ```
 
-### Architecture Safety (Global Event Bus & VM Deadlocks)
-Internally, the `CosmicVaultNews.publishArticle()` API securely routes all incoming articles through Avorion's native global event bus via `Server():sendCallback()`. This bypasses strict Lua VM sandbox limits and prevents missing API errors (such as attempting to call `invokeFunction` directly on the Server object). 
-Furthermore, it decouples the incoming publication request from the outgoing client broadcast. Rather than executing an immediate synchronous `invokeClientFunction` (which causes `EXCEPTION_ACCESS_VIOLATION` VM deadlocks if the original stack was locked by another callback), it flags an internal `needsPlayerNotification` variable. The engine safely triggers the client broadcast dynamically during the next native `updateServer()` tick. Modders do not need to manage this decoupling; the Vault handles it transparently.
+### 🗃️ 3. Faction API & Custom Traits (`cosmicvaultfaction.lua`)
+A robust background cache of generated factions, and a revolutionary API to bypass Avorion's hardcoded UI and inject **Custom Faction Traits** natively into the diplomacy window!
 
-
-## 3. Faction Index Registry
-The `cosmicvaultfactionindex.lua` background script crawls the galaxy every 5 minutes and caches every generated faction into a highly performant `Server()` key-value store. This prevents expensive, laggy cross-sector queries.
-
-### Usage
-You can retrieve the table of all known factions natively via Server values:
+**Retrieving all factions:**
 ```lua
 local function getRegisteredFactions()
-    local encoded = Server():getValue("CV_Faction_Index")
-    if encoded then
-        -- Returns an array of Faction Index IDs
-        return loadstring(encoded)() 
-    end
-    return {}
+    return loadstring(Server():getValue("CV_Faction_Index"))()
 end
 ```
 
-## 4. Cosmic UI Components
-The `cosmicui_proportionalsplitter.lua` library adds highly flexible proportional UI splitters previously locked behind legacy libraries. This allows you to mix absolute pixel padding with fractional percentage elements.
-
-### Usage
+**Registering Custom Traits (Must be executed on the Client!):**
 ```lua
-include("cosmicui_proportionalsplitter")
-
--- Create a UI that has a fixed 15px element, a 20px element, 50% of the remaining space, and a 25px element.
-local partitions = CosmicUIHorizontalProportionalSplitter(Rect(window.size), 10, 10, {15, 20, 0.5, 25})
-
-local myLabel = window:createLabel(partitions[1], "Fixed 15px", 14)
-local myMap = window:createMap(partitions[3]) -- Uses 50% of screen
+local cvf = include("cosmicvaultfaction")
+cvf.registerCustomTrait(
+    "industrial",
+    "Industrial",
+    {
+        "Focuses heavily on resource production and trade.",
+        "Defends mining operations aggressively."
+    }
+)
 ```
 
-## Compliance Notice: init.lua Wrappers
-When injecting your own mod logic into vanilla callbacks (like `player/init.lua`), **NEVER** overwrite the file entirely. You must wrap your code to preserve the Highlander Virtual File System.
-
-**Example of Safe Injection:**
+**Applying the trait to a Faction (Server-side):**
 ```lua
-local mymod_old_init = initialize
-function initialize(...)
-    if mymod_old_init then mymod_old_init(...) end
-
-    -- Your custom init logic here
-    if onServer() then
-        Player():addScriptOnce("data/scripts/player/mymod.lua")
-    end
-end
+cvf.setTrait(faction.index, "industrial", 1.0)
 ```
 
+### 🖥️ 4. Cosmic UI Components (`cosmicvaultui.lua`)
+Allows triggering cinematic screen overlays, banners, and creating flexible UI partitions without custom renderers.
+```lua
+local CosmicVaultUI = include("cosmicvaultui")
+CosmicVaultUI.ShowCinematicBanner(Player(), "CRITICAL WARNING", ColorRGB(1, 0, 0), "data/sounds/siren.ogg", 5)
+```
 
-## 3. Cosmic Vault Task API
-The `cosmicvaulttask.lua` library provides an Async Task Scheduler. It allows modders to run intensive Lua operations across multiple server ticks using Coroutines, completely preventing massive TPS drops or server hangs.
-
-### Usage
+### ⏳ 5. Task Scheduler API (`cosmicvaulttask.lua`)
+An Async Task Scheduler. Runs intensive Lua operations across multiple server ticks using Coroutines, completely preventing massive TPS drops.
 ```lua
 local CosmicVaultTask = include("cosmicvaulttask")
-
 CosmicVaultTask.RunAsync("MyHeavyScan", function()
     for i=1, 10000 do
-        -- Do heavy math
         CosmicVaultTask.Yield() -- Pauses execution until the next Update tick
     end
 end)
 ```
-*(Note: To use this natively, you must call `CosmicVaultTask.Update(timeStep)` in your own server update loop.)*
 
-## 4. Cosmic Vault Data API
-The `cosmicvaultdata.lua` library provides a native way to store complex Lua tables onto Entities, and apply tags for fast grouping and querying, completely natively without overriding vanilla scripts. It uses `dkjson` for safe serialization.
-
-### Usage
+### 💾 6. Data Serialization API (`cosmicvaultdata.lua`)
+Natively stores complex Lua tables onto Entities and applies tags for fast grouping and querying using `dkjson`.
 ```lua
 local CosmicVaultData = include("cosmicvaultdata")
-
--- Store a table on an entity
-CosmicVaultData.SetTable(entity, "MyCustomData", {isBoss = true, phase = 2})
-
--- Retrieve it
-local data = CosmicVaultData.GetTable(entity, "MyCustomData")
-
--- Tags
+CosmicVaultData.SetTable(entity, "MyCustomData", {isBoss = true})
 CosmicVaultData.AddTag(entity, "VIP_Target")
-local targets = CosmicVaultData.GetEntitiesByTag(Sector(), "VIP_Target")
 ```
 
-## 5. Cosmic Vault Arsenal API
-The `cosmicvaultarsenal.lua` library provides mathematical generators to spit out properly balanced, custom `Weapon`/`InventoryTurret` objects dynamically for loot drops, custom enemies, or missions.
-
-### Usage
+### ⚔️ 7. Arsenal API (`cosmicvaultarsenal.lua`)
+Generates properly balanced, custom `Weapon`/`InventoryTurret` objects dynamically.
 ```lua
 local CosmicVaultArsenal = include("cosmicvaultarsenal")
-
-local turret = CosmicVaultArsenal.GenerateTurret({
-    rarity = Rarity(RarityType.Legendary),
-    weaponType = WeaponType.Bolter,
-    damage = 500,
-    color = ColorRGB(1, 0, 0)
-})
+local turret = CosmicVaultArsenal.GenerateTurret({rarity = Rarity(RarityType.Legendary), weaponType = WeaponType.Bolter, damage = 500})
 ```
 
-## 6. Cosmic Vault UI API (Cinematic)
-The `cosmicvaultui.lua` library allows modders to easily trigger cinematic screen overlays and banners for immersive events without writing custom UI renderers.
-
-### Usage
+### 💹 8. Economy API (`cosmicvaulteconomy.lua` & `cosmicvaultgoods.lua`)
+Reads live market data, natively broadcasts economic events, and injects custom trade goods into the 5 global vanilla economy arrays dynamically!
 ```lua
-local CosmicVaultUI = include("cosmicvaultui")
--- Triggers a 5-second red banner on the player's screen with a sound effect
-CosmicVaultUI.ShowCinematicBanner(Player(), "CRITICAL WARNING", ColorRGB(1, 0, 0), "data/sounds/siren.ogg", 5)
-```
-
-## 7. Cosmic Vault Economy API
-The `cosmicvaulteconomy.lua` library allows reading live market data and natively broadcasting economic events to the Galactic News.
-
-### Usage
-```lua
+local CosmicVaultGoods = include("cosmicvaultgoods")
 local CosmicVaultEconomy = include("cosmicvaulteconomy")
--- This will broadcast a massive market boom for Processors to the Galactic News Network
+
+-- Register custom goods securely
+CosmicVaultGoods.registerGood({
+    name = "Contraband", price = 50000, size = 2.5, illegal = true
+})
+
+-- Trigger events
 CosmicVaultEconomy.TriggerMarketEvent("Processors", 150, -50, 10, "boom")
+
+-- Register dynamic price fluctuations
+CosmicVaultEconomy.registerPriceHook("Contraband", "mymod.lua", "onCalculateContrabandPrice")
 ```
 
-## 8. Cosmic Vault Dynamic Encounters API
-The `cosmicvaultencounter.lua` library helps inject custom ambushes or anomalies natively when a player enters a sector.
-
-### Usage
+### 🏴‍☠️ 9. Encounter API (`cosmicvaultencounter.lua`)
+Injects custom ambushes or anomalies natively when a player enters a sector.
 ```lua
 local CosmicVaultEncounter = include("cosmicvaultencounter")
--- Spawns 3 aggressive Pirate ships at the player's location natively
 CosmicVaultEncounter.spawnAmbush(Faction().index, 5000, 3, nil, true)
 ```
 
-## 9. Cosmic Vault Mission Injector API
-The `cosmicvaultmission.lua` library helps build and post standard bulletin boards natively.
-
-### Usage
+### 📜 10. Mission API (`cosmicvaultmission.lua`)
+Builds and posts standard bulletin boards natively.
 ```lua
 local CosmicVaultMission = include("cosmicvaultmission")
-local bulletin = CosmicVaultMission.createBulletin("Bounty Target", "Kill the pirate lord", "Hard", "150,000 Cr", "data/scripts/player/missions/bounty.lua", {})
+local bulletin = CosmicVaultMission.createBulletin("Bounty Target", "Kill the pirate lord", "Hard", "150,000 Cr", "script.lua", {})
 ```
 
-## 10. Cosmic Vault Progression API
-The `cosmicvaultprogression.lua` library wraps native custom XP, skills, and perks natively.
+### ⚖️ 11. Dynamic Scaling API (`cosmicvaultscaling.lua`)
+Scans a sector to mathematically calculate the total combined Volume and Omicron (firepower) of all defending ships and stations. Useful for scaling spawned events to match player or AI fortress strength perfectly.
+```lua
+local CosmicVaultScaling = include("cosmicvaultscaling")
+local stats = CosmicVaultScaling.calculateSectorDefenderStrength(enemyFactionIndex)
+local params = CosmicVaultScaling.calculateInvaderSpawnParams(stats, baseShipVolume, 1.0) -- Scale to 100% of defenders
+```
 
-### Usage
+### 📈 12. Progression API (`cosmicvaultprogression.lua`)
+Wraps native custom XP, skills, and perks.
 ```lua
 local CosmicVaultProgression = include("cosmicvaultprogression")
--- Adds 50 XP to the player's 'combat' skill tree natively
 CosmicVaultProgression.addXP(playerIndex, 50, "combat")
 ```
 
-## 11. Cosmic Vault Fleet Command API
-The `cosmicvaultfleet.lua` library provides a safe interface to issue vanilla AI orders without rewriting craftorders.lua.
-
-### Usage
+### 🎖️ 13. Fleet Command API (`cosmicvaultfleet.lua`)
+Safe interface to issue vanilla AI orders without rewriting `craftorders.lua`.
 ```lua
 local CosmicVaultFleet = include("cosmicvaultfleet")
--- Clear orders and make a ship jump
 CosmicVaultFleet.orderJump(entityId, 15, -20)
 ```
 
-## 12. Cosmic Vault Faction Traits API
-The `cosmicvaultfaction.lua` library natively manages temporary faction traits.
-
-### Usage
+### 🧬 14. Goods API (`cosmicvaultgoods.lua`)
+Natively injects custom trade goods.
 ```lua
-local CosmicVaultFaction = include("cosmicvaultfaction")
-CosmicVaultFaction.setTrait(factionIndex, "aggressive", true)
+local CosmicVaultGoods = include("cosmicvaultgoods")
+CosmicVaultGoods.registerGood({name = "Cosmic Matter", price = 50000, volume = 5.0})
 ```
+
+### 💎 15. Loot API (`cosmicvaultloot.lua`)
+Drops custom loot natively.
+```lua
+local CosmicVaultLoot = include("cosmicvaultloot")
+CosmicVaultLoot.dropCustomLoot(entityId, "good", "Cosmic Matter", 10)
+```
+
+### 🏗️ 16. Blueprint API (`cosmicvaultblueprint.lua`)
+Spawns custom ships, stations, and turrets natively.
+```lua
+local CosmicVaultBlueprint = include("cosmicvaultblueprint")
+local ship = CosmicVaultBlueprint.spawnShip(factionId, "data/plans/boss.xml", Matrix(), 5000)
+```
+
+### 🛰️ 17. Station Interaction API (`cosmicvaultstation.lua`)
+Adds safe UI tabs to stations.
+> [!TIP]
+> Define your `initUI()` function **before** calling `CosmicVaultStation.injectInteraction()`.
+```lua
+local CosmicVaultStation = include("cosmicvaultstation")
+CosmicVaultStation.injectInteraction("Talk to Mercenary", "Mercenary Guild", "onMercClicked")
+```
+
+### ⏰ 18. Global Events API (`cosmicvaultevents.lua`)
+Manages galaxy-wide timers natively.
+```lua
+local CosmicVaultEvents = include("cosmicvaultevents")
+CosmicVaultEvents.startEvent("xsotan_invasion", 3600)
+```
+
+### 🛡️ 19. Buffs API (`cosmicvaultbuffs.lua`)
+Applies self-terminating buffs and tracks global faction-wide buff tiers.
+```lua
+local CosmicVaultBuffs = include("cosmicvaultbuffs")
+CosmicVaultBuffs.applyBuff(entityId, "Velocity", 0.5, 30)
+```
+
+### 🔥 20. Combat & DoTs API (`cosmicvaultcombat.lua`)
+Renders floating combat text and applies Damage-over-Time effects natively.
+```lua
+local CosmicVaultCombat = include("cosmicvaultcombat")
+-- applyDoT(entityId, damageType, totalDamage, durationSeconds, sourceId)
+CosmicVaultCombat.applyDoT(targetId, DamageType.Energy, 500, 10, sourceId)
+```
+
+### 🔧 21. Config API (`cosmicvaultconfig.lua`)
+Handles Server-to-Client mod configuration synchronization to securely prevent client manipulation of server economy rules.
+```lua
+local CosmicVaultConfig = include("cosmicvaultconfig")
+local isHardMode = CosmicVaultConfig.get("HardMode")
+```
+
+### 🐛 22. Debug API (`cosmicvaultdebug.lua`)
+Provides robust trace logging, error catching, and performance metrics.
+```lua
+local CosmicVaultDebug = include("cosmicvaultdebug")
+CosmicVaultDebug.log("System initialized successfully in 12ms.")
+```
+
+### 💬 23. Dialogue API (`cosmicvaultdialogue.lua`)
+A wrapper for native NPC conversation branching and callbacks without needing explicit file overrides.
+```lua
+local CosmicVaultDialogue = include("cosmicvaultdialogue")
+CosmicVaultDialogue.showNode(Player(), "Welcome to the Forge. What do you require?")
+```
+
+### 🗺️ 24. Territory API (`cosmicvaultterritory.lua`)
+Safely manages mathematical territory expansion and station flips without triggering the "Sector Alive" performance trap. Includes native bindings to `CosmicVaultNews` and functions for background faction generation.
+
+> [!NOTE]
+> **Station Flip Queue:** Due to engine limits in Avorion 2.0+, stations in unloaded offline sectors cannot be physically flipped. The Territory API safely bypasses this by placing territory conquests into a global deferred queue. The actual station ownership transfer executes instantaneously the next time any player loads into that sector natively.
+
+```lua
+local CosmicVaultTerritory = include("cosmicvaultterritory")
+
+-- Set a sector to be conquered by faction 2 from faction 3 after 60 minutes.
+CosmicVaultTerritory.setContestedZone(x, y, 2, 3, 60)
+
+-- Dynamically generate a new outpost or pirate base in empty space without crashing the server.
+CosmicVaultTerritory.expandToSector(x, y, factionIndex, isPirate)
+```
+
+### 🧩 24. Framework Core API (`cosmicvaultframework.lua`)
+The internal state machine and bootstrapper for all vault APIs. Generally not interacted with directly, but handles dependency injection.
+
+
+---
+
+### 🎮 25. Mod Configuration Menu (CCM) Keybind API (`ccm.lua` & `ccm_keycodes.lua`)
+Provides a native, user-configurable keybind framework fully integrated into the UI.
+```lua
+local cvcfg = ccm.bind("CosmicVault")
+if cvcfg.isKeyComboDown("hotkeyCodex") then
+    -- Execute action when ALT+P (default) is pressed
+end
+```
+You can register keybinds dynamically by using `type = "keybind"` in your `ccm.register` options array!
+
+### 🌾 26. Economy Famine API (`cosmicvaulteconomy.lua`)
+Exposes `addFamineScore` and `getFamineLevel` to track faction starvation, creating dynamic resource shortages and inflation across an entire empire's territory.
+```lua
+local CosmicVaultEconomy = include("cosmicvaulteconomy")
+CosmicVaultEconomy.addFamineScore(factionIndex, 500)
+local severity = CosmicVaultEconomy.getFamineLevel(factionIndex)
+```
+
+### 🌌 27. Anomalies API (`cosmicvaultanomalies.lua`)
+Exposes logic for generating permanent, interactive points of interest natively.
+```lua
+local CosmicVaultAnomalies = include("cosmicvaultanomalies")
+CosmicVaultAnomalies.spawnAnomaly(x, y, "Void_Rupture")
+```
+
+## 10. Library Development Best Practices & Rogue Globals
+When building modular APIs or extending Cosmic Vault, you may create library files (`data/scripts/lib/*.lua`) that other scripts can `include()`. You **MUST** ensure that these library files do not define global Avorion engine callbacks (such as `function updateServer(...)` or `function getUpdateInterval(...)`).
+
+Because of how Avorion's Virtual File System operates, when a script calls `include("yourlibrary")`, any global functions defined in that library are injected directly into the calling script's Lua VM. If the calling script also has an `updateServer()` loop, the library's update loop will overwrite it, causing impossible-to-debug logic failures.
+
+**Correct Library Structure:**
+```lua
+local MyCustomLib = {}
+
+function MyCustomLib.doSomething()
+    -- Logic here
+end
+
+return MyCustomLib
+```
+
+Never append global VM hooks at the bottom of these files!

@@ -1,4 +1,4 @@
-# Cosmic Vault - Detailed Features
+# ⚙️ Cosmic Vault - Detailed Features
 
 Welcome to the **Cosmic Vault** official wiki! This page contains the full, detailed documentation for the shared foundation layer of the **Cosmic** mod series.
 
@@ -22,12 +22,23 @@ A massive expansion introduced in v2.0.0, the Vault provides a complete suite of
 - `cosmicvaultdata.lua`: Natively store complex JSON tables and Entity Tags directly into the Avorion engine via `dkjson`.
 - `cosmicvaultui.lua`: Trigger highly immersive cinematic UI overlays, banners, and sounds on client screens effortlessly.
 - `cosmicvaultarsenal.lua`: Mathematical generator for spitting out perfectly balanced custom `Weapon` and `InventoryTurret` drops on the fly.
-- `cosmicvaulteconomy.lua`: Natively read market data and trigger economic Booms and Crashes that automatically link up to the Galactic News Network.
+- `cosmicvaulteconomy.lua`: Natively read market data, trigger economic Booms and Crashes, and hook custom dynamic price multipliers securely across the entire galaxy.
 - `cosmicvaultencounter.lua`: Inject custom ambushes, anomalies, or boss spawns safely when players enter sectors without touching `sectorspecifics.lua`.
 - `cosmicvaultmission.lua`: Streamlined creation and injection of custom missions into native Bulletin Boards without overriding station logic.
 - `cosmicvaultprogression.lua`: Standardized custom XP, levels, and skill-tree perks synced securely across client and server.
 - `cosmicvaultfleet.lua`: Safe command injection for pushing complex AI orders (patrol, escort, mine) without hard overriding `craftorders.lua`.
-- `cosmicvaultfaction.lua`: Natively apply temporary relationship traits (like "Aggressive" or "Isolationist") to dynamic AI factions.
+- `cosmicvaultfaction.lua`: A revolutionary API to bypass Avorion's hardcoded UI and inject Custom Faction Traits natively into the diplomacy window!
+- `cosmicvaultgoods.lua`: Safely inject custom Trade Goods (with properties like illegal, dangerous) directly into the 5 global economy arrays without overwriting the hardcoded `goods.lua`.
+- `cosmicvaultloot.lua`: Hook into native destruction sequences to drop custom loot natively.
+- `cosmicvaultblueprint.lua`: Safely load and dynamically spawn custom XML ships, stations, and custom turrets with native AI and crew generation.
+- `cosmicvaultstation.lua`: Safely append custom dialogue or interaction tabs to vanilla stations cleanly.
+- `cosmicvaultevents.lua`: A server-safe timer for tracking galaxy-wide events (e.g. "Xsotan Invasions") that persist across server reboots.
+- `cosmicvaultbuffs.lua`: Safely inject temporary stat modifiers (Speed, Shields, Damage) directly onto ships via tiny, self-terminating scripts. Also allows persistent tracking of global faction-wide buff tiers across the galaxy.
+- `cosmicvaultterritory.lua`: Native background mathematical border shifting and background physical station generation for native, dynamic AI faction expansion.
+- `cosmicvaultcombat.lua`: Exposes `applyDoT` and native logic to render floating combat text for DOTs dynamically.
+- `cosmicvaultscaling.lua`: Dynamic native OM/Volume math for spawning accurately scaled invasion fleets matching defender strength.
+- `cosmicvaultanomalies.lua`: Seamless API to inject persistent, interactive points-of-interest (POIs) natively into sectors.
+- `cosmicvaultweather.lua`: Global Subspace Weather API allowing mods to natively trigger or clear localized environmental hazards (EMP storms, radiation, etc) combined with seamless UI integration.
 
 **Why it matters:**
 Modders no longer need to destructively overwrite vanilla code (which causes huge mod conflicts). They can just drop in these APIs and call them directly, keeping their mods lightweight and 100% compatible with the rest of the community.
@@ -35,7 +46,7 @@ Modders no longer need to destructively overwrite vanilla code (which causes hug
 
 ---
 
-## Table of Contents
+## 📑 Table of Contents
 
 - [Mod Identity & Purpose](#mod-identity--purpose)
 - [Core Design Principles](#core-design-principles)
@@ -47,7 +58,7 @@ Modders no longer need to destructively overwrite vanilla code (which causes hug
 
 ---
 
-## Mod Identity & Purpose
+## 🧬 Mod Identity & Purpose
 
 **Cosmic Vault** is an infrastructure-first module.
 
@@ -77,9 +88,9 @@ Unlike feature-heavy gameplay mods, **Cosmic Vault** focuses exclusively on:
 
 ---
 
-## Foundation Scope & Features
+## ⚙️ Foundation Scope & Features
 
-### 1) Galactic News API (Broadcasting Hub)
+### 📰 1) Galactic News API (Broadcasting Hub)
 
 <details>
 <summary><b>Click to expand details</b></summary>
@@ -89,7 +100,7 @@ Unlike feature-heavy gameplay mods, **Cosmic Vault** focuses exclusively on:
 - `data/scripts/server/cosmicvaultnews_server.lua`
 
 **What it does:**
-Acts as the central nervous system for galactic broadcasting. Any mod in the Cosmic series can use this API to instantly publish dynamic news articles to the global server buffer. 
+Acts as the central nervous system for galactic broadcasting. Any mod in the Cosmic series can use this API to instantly publish dynamic news articles to the global server buffer.
 
 **Key Methods:**
 - `CosmicVaultNews.publishArticle(article)`: Safely pipes a formatted article (title, category, content) into the server via the native `Server():sendCallback()` global event bus. If no author is provided, it automatically assigns one of 35 randomized reporter names to enhance immersion.
@@ -221,7 +232,7 @@ Acts as a formal dependency target that future Cosmic modules can safely referen
 Stabilizes cross-mod expectations and drastically reduces maintenance fragmentation over time.
 </details>
 
-### 8) Shared Server Data Contracts (Faction Index API)
+### 🌐 8) Shared Server Data Contracts (Faction Index API)
 
 <details>
 <summary><b>Click to expand details</b></summary>
@@ -308,9 +319,9 @@ A massive expansion introduced in v2.0.0, the Vault provides a complete suite of
 Modders no longer need to destructively overwrite vanilla code (which causes huge mod conflicts). They can just drop in these APIs and call them directly, keeping their mods lightweight and 100% compatible with the rest of the community.
 </details>
 
-## Integration Guidelines
+## 🔗 Integration Guidelines
 
-### Integration Contract (For Dependent Mods)
+### 🔗 Integration Contract (For Dependent Mods)
 
 When integrating with **Cosmic Vault**, dependent mods should generally follow these steps:
 
@@ -323,7 +334,7 @@ When integrating with **Cosmic Vault**, dependent mods should generally follow t
 3. Follow Vault's debug prefix and diagnostics conventions.
 4. Keep fallback behaviors safe if optional helpers are absent during transitional phases.
 
-### Example Integration Pattern (High-Level)
+### 🔗 Example Integration Pattern (High-Level)
 
 A dependent mod can adopt this approach for safe integration:
 
@@ -336,9 +347,9 @@ A dependent mod can adopt this approach for safe integration:
 
 ---
 
-## Ecosystem & Architecture
+## ⚙️ Ecosystem & Architecture
 
-### Architecture Position in Cosmic Series
+### 🏗️ Architecture Position in Cosmic Series
 
 Think of **Cosmic Vault** as the structural base:
 
@@ -351,7 +362,7 @@ This strict separation improves:
 - Onboarding speed for new modules.
 - Cross-mod compatibility and reliability.
 
-### Compatibility & Safety Notes
+### 🛡️ Compatibility & Safety Notes
 
 - **Cosmic Vault** is strictly an additive foundation, not a hard gameplay override system.
 - Shared helper interfaces will remain conservative and backward-aware.
@@ -359,9 +370,9 @@ This strict separation improves:
 
 ---
 
-## Installation & Troubleshooting
+## 🛠️ Installation & Troubleshooting
 
-### Installation
+### 🛠️ Installation
 
 1. Place folder in:
    - **Windows:** `%AppData%\Avorion\mods\`
@@ -369,7 +380,7 @@ This strict separation improves:
 2. Enable **Cosmic Vault** in **Settings -> Mods**.
 3. Restart Avorion when prompted.
 
-### Troubleshooting Checklist
+### 🛠️ Troubleshooting Checklist
 
 - [ ] Confirm **Cosmic Vault** is enabled in your mod load order.
 - [ ] Confirm dependent mod dependency declarations match.
@@ -379,7 +390,7 @@ This strict separation improves:
 
 ---
 
-## Development Status
+## 📈 Development Status
 
 **Lifecycle Status:** Foundational bootstrap + expansion phase.
 
@@ -397,3 +408,49 @@ This strict separation improves:
 - Migrate duplicate utility patterns out of dependent mods and directly into the Vault.
 
 **Cosmic Vault** is designed to become the stable utility backbone for the entire **Cosmic** series. Future progress heavily emphasizes robust shared libraries, cleaner cross-mod contracts, and reduced code duplication across all gameplay modules.
+
+
+
+
+## 🔗 Latest Additions & Integrations
+
+- **Floating Combat Text & DoTs API**: Added `cosmicvaultcombat.lua` exposing `applyDoT` and native logic to render floating combat text for DOTs dynamically.
+- **Permanent Buffs API**: Added `applyPermanentFactor` to `cosmicvaultbuffs.lua` to dynamically scale boss shields/damage directly via script natively.
+
+
+---
+
+## 🔗 Cosmic Series Integration & Audit 3.0 Updates
+<details>
+<summary><b>Click to expand</b></summary>
+
+During the Cosmic Series Final QA Audit (v3.0+), several massive backend systems were standardized across all mods:
+
+### 📖 Cosmic Codex Integration
+All deep lore, stat blocks, and dynamic recipes have been fully integrated into the in-game **Cosmic Codex**. You no longer need to tab out of the game to read these features; they will natively update and unlock inside your Codex UI as you progress!
+
+### 🔒 Network Safety & Anti-Cheat
+- **Math.Random Fix:** I've systematically replaced all unstable Lua `math.random` calls with Avorion's deterministic `random():getInt()` generation sequence. This guarantees 100% synchronization on Multiplayer Dedicated Servers and prevents cascading desyncs during massive fleet spawns.
+- **Callable Validation:** UI and background scripts have been fully hardened. Malicious clients can no longer spoof "free" remote calls; the server actively verifies execution contexts before processing any requests, sealing multiple Arbitrary Code Execution (ACE) vulnerabilities.
+
+### 🛠️ Vanilla Bug Fixes
+- **Scout Mission Fix:** I've patched a massive, long-standing vanilla bug where Scout Missions would completely skip and ignore Faction Headquarters sectors because the native dialogue trees were missing the template definition.
+
+### 🛑 C++ Native Engine Safety
+- **Strict API Compliance:** I've ran mass-audit over hundreds of Lua scripts using .py scripts to hunt down incorrectly used Avorion API Indexes where the Lua codebase attempted to call non-existent methods on native C++ userdata objects (e.g., `Entity`, `Galaxy`, `Player`).
+- **Crash Prevention:** Over a dozen critical `attempt to index` bugs were patched out of the wild. Faction borders are now properly respected organically (instead of via force-sets), distance checks use the exact 3D bounding-box math, and stat/entity biases strictly use the native C++ `addMultiplyableBias` and `addBaseMultiplier` terminology.
+</details>
+
+
+---
+
+### Cosmic Configuration Menu (CCM) & Keybinds
+As of v3.0.0, the Cosmic Vault introduces a fully standalone, 3-column UI Mod Configuration Menu (CCM). Modders can effortlessly expose their settings and keybinds to players.
+- **Dynamic Hotkeys:** Fully supports modifier keys (CTRL, ALT, SHIFT).
+- **Reset Functionality:** Every single configuration option natively receives an `anticlockwise-rotation` reset button to instantly restore schema defaults.
+
+## Faction Economy
+Cosmic Vault now tracks faction 'Famine Scores'. If factions lose territory, they suffer extreme economic and military penalties.
+
+## Sector Anomalies
+Vault can generate interactable permanent POIs like Precursor Wrecks and Spatial Rifts.

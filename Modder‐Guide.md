@@ -29,9 +29,14 @@ Welcome to the **Cosmic Vault API Guide**! This document provides technical inst
 > **Common Native API Errors**
 > Be highly cautious of incorrectly used API method names when using native C++ userdata objects.
 > - **Relations:** `Faction` and `Player` userdata objects do NOT have a `setRelations()` or `changeRelations()` method. You must use the global `Galaxy():setFactionRelations()` and `Galaxy():changeFactionRelations()`.
+> - **Relations (Get):** Native `Galaxy():getFactionRelations(a, b)` strictly requires `Faction` objects, NOT integer indices. Wrapping indices with `Faction(index)` is mandatory.
+> - **Wealth:** Factions do NOT have a `getWealth()` method. You must use the native property `faction.money`.
 > - **Stats & Entities:** Use `statModifier:addBaseMultiplier()` (not `modifyBaseMultiplier`). Use `entity:addMultiplyableBias()` (not `addMultiplyableFactor`).
 > - **Sectors:** `Galaxy()` does NOT have a `setFaction()` or `tryUnloadSector()` method. Sector borders are natively controlled by the stations inside them.
+> - **InvokeFunction:** Pay strict attention to where scripts are attached. Use `Server():invokeFunction("script.lua", ...)` for scripts in `data/scripts/server/`. Use `Galaxy():invokeFunction("script.lua", ...)` ONLY for scripts in `data/scripts/galaxy/`.
+> - **Client Functions:** When communicating from a server script to a player script, use the global `invokeClientFunction(Player(), "functionName", args...)` to safely cross the server-client boundary.
 > - **Blueprints:** `BlockPlan` does NOT have `plan:fromString()`. Use the global `LoadPlanFromString()`.
+> - **Loot Drops:** Use `Sector():dropTurret()` for weapons and `Sector():dropUpgrade()` specifically for SystemUpgradeTemplate objects. Mismatching these will crash the sector.
 > Stormbox: This is from my personal findings and debugging often.
 ---
 
@@ -138,6 +143,7 @@ Injects custom ambushes or anomalies natively when a player enters a sector.
 ```lua
 local CosmicVaultEncounter = include("cosmicvaultencounter")
 CosmicVaultEncounter.spawnAmbush(Faction().index, 5000, 3, nil, true)
+CosmicVaultEncounter.broadcastEncounterMessage("Pirate Lord", "You picked the wrong sector!", true)
 ```
 
 ### 📜 10. Mission API (`cosmicvaultmission.lua`)
@@ -173,7 +179,7 @@ CosmicVaultFleet.orderJump(entityId, 15, -20)
 Natively injects custom trade goods.
 ```lua
 local CosmicVaultGoods = include("cosmicvaultgoods")
-CosmicVaultGoods.registerGood({name = "Cosmic Matter", price = 50000, volume = 5.0})
+CosmicVaultGoods.registerGood({name = "Cosmic Matter", price = 50000, size = 5.0})
 ```
 
 ### 💎 15. Loot API (`cosmicvaultloot.lua`)
@@ -206,11 +212,15 @@ local CosmicVaultEvents = include("cosmicvaultevents")
 CosmicVaultEvents.startEvent("xsotan_invasion", 3600)
 ```
 
-### 🛡️ 19. Buffs API (`cosmicvaultbuffs.lua`)
-Applies self-terminating buffs and tracks global faction-wide buff tiers.
+### 🚀 19. Buffs API (`cosmicvaultbuffs.lua`)
+Applies self-terminating buffs, tracks global faction-wide buff tiers, and calculates dynamic "Living Relic" modifiers securely. Supported native buff mappings include: `Velocity`, `Shield`, `Damage`, `Acceleration`, and `HyperspaceCooldown`.
 ```lua
 local CosmicVaultBuffs = include("cosmicvaultbuffs")
+-- Apply a 30 second -50% speed debuff
 CosmicVaultBuffs.applyBuff(entityId, "Velocity", 0.5, 30)
+
+-- Fetch the dynamic multiplier for Living Relics (e.g. 1.0 - 2.5 multiplier based on Core Distance and War Heat)
+local finalMultiplier = CosmicVaultBuffs.getDynamicRelicMultiplier(entity.id)
 ```
 
 ### 🔥 20. Combat & DoTs API (`cosmicvaultcombat.lua`)
@@ -236,10 +246,24 @@ CosmicVaultDebug.log("System initialized successfully in 12ms.")
 ```
 
 ### 💬 23. Dialogue API (`cosmicvaultdialogue.lua`)
-A wrapper for native NPC conversation branching and callbacks without needing explicit file overrides.
+A wrapper for native NPC conversation branching and contextual random lines without needing explicit file overrides.
+
+> [!TIP]
+> **Contextual Dialogue Conditions:** When registering a dialogue line, you can provide a `conditions` table. The API will automatically filter out invalid dialogues based on the provided context.
+> Supported conditions:
+> - `minWarHeat` / `maxWarHeat` (number)
+> - `minReputation` / `maxReputation` (number)
+> - `minDistanceToCenter` / `maxDistanceToCenter` (number)
+> - `factionTrait` (string)
+> - `stationType` (string)
+
 ```lua
 local CosmicVaultDialogue = include("cosmicvaultdialogue")
-CosmicVaultDialogue.showNode(Player(), "Welcome to the Forge. What do you require?")
+CosmicVaultDialogue.registerLine({
+    category = "greeting_hostile",
+    text = "You've got some nerve showing up here.",
+    conditions = { maxReputation = -10000 }
+})
 ```
 
 ### 🗺️ 24. Territory API (`cosmicvaultterritory.lua`)
@@ -306,3 +330,11 @@ return MyCustomLib
 ```
 
 Never append global VM hooks at the bottom of these files!
+
+## 🌌 Cosmic Vault Synergy
+- **Deep Economy Warfare:** The CosmicVaultEconomy API now bridges the economy simulation with the diplomatic war simulation. Factions with extreme Famine Scores can invoke CosmicWarBridge.forceDeclareWar() directly.
+- **Faction Trait Scaling:** The CosmicVaultScaling engine reads Cosmic War traits natively. An entrenched defending faction automatically triggers a 30% bonus in defensive scaling against invaders.
+- **Unified News API:** Centralized and fortified CosmicVaultNews handles global UI validation across all interconnected mods.
+## CosmicVaultFaction API
+CosmicVaultFaction.changeRelations(factionIndex1, factionIndex2, delta)
+Safely modifies relations without resetting them completely, clamping to valid values (-100000 to 100000). Use this instead of Galaxy():setFactionRelations to prevent engine crashes from out-of-bounds math logic.

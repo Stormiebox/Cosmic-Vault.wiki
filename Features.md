@@ -21,6 +21,7 @@ A massive expansion introduced in v2.0.0, the Vault provides a complete suite of
 - `cosmicvaulttask.lua`: Lua Coroutine manager for running heavy operations over multiple server ticks without hanging the server.
 - `cosmicvaultdata.lua`: Natively store complex JSON tables and Entity Tags directly into the Avorion engine via `dkjson`.
 - `cosmicvaultui.lua`: Trigger highly immersive cinematic UI overlays, banners, and sounds on client screens effortlessly.
+- `cosmicvaultnews.lua`: A centralized and validated global news broadcasting API for injecting custom faction and event articles natively into the bulletin systems.
 - `cosmicvaultarsenal.lua`: Mathematical generator for spitting out perfectly balanced custom `Weapon` and `InventoryTurret` drops on the fly.
 - `cosmicvaulteconomy.lua`: Natively read market data, trigger economic Booms and Crashes, and hook custom dynamic price multipliers securely across the entire galaxy.
 - `cosmicvaultencounter.lua`: Inject custom ambushes, anomalies, or boss spawns safely when players enter sectors without touching `sectorspecifics.lua`.
@@ -426,6 +427,11 @@ This strict separation improves:
 
 During the Cosmic Series Final QA Audit (v3.0+), several massive backend systems were standardized across all mods:
 
+### 🌌 Cosmic Vault Synergy (Cross-Mod Engine)
+- **Deep Economy Warfare:** `CosmicVaultEconomy` can natively trigger `CosmicWarBridge.forceDeclareWar()` when a faction's famine score exceeds 100, forcing starvation-driven invasions.
+- **Faction Trait Scaling Integration:** `CosmicVaultScaling` dynamically reads `Cosmic War` diplomatic traits. If an entrenched (Fortified) faction is invaded, their calculated defensive volume and firepower are globally multiplied by `1.3x`.
+- **Unified News API Framework:** Centralized and fortified `CosmicVaultNews` to securely capture and validate news broadcasts from `Cosmic Chronicles`, `Cosmic War`, and `Cosmic Overhaul`.
+
 ### 📖 Cosmic Codex Integration
 All deep lore, stat blocks, and dynamic recipes have been fully integrated into the in-game **Cosmic Codex**. You no longer need to tab out of the game to read these features; they will natively update and unlock inside your Codex UI as you progress!
 
@@ -454,3 +460,11 @@ Cosmic Vault now tracks faction 'Famine Scores'. If factions lose territory, the
 
 ## Sector Anomalies
 Vault can generate interactable permanent POIs like Precursor Wrecks and Spatial Rifts.
+
+## Synergy Update
+- **Famine Relief Anomalies**: Added a mechanic where severely starving factions (100+ Famine Score) can dynamically spawn Famine Relief Caches. Players can interact with them to steal loot or donate it to instantly lower the famine score by 50 and gain 25,000 reputation.
+
+
+## [New] Rift DLC Interoperability
+- **Global Rift Escalation:** The Cosmic Vault now tracks global Rift Guardian kills and Depth 50+ successful extractions.
+- **Galaxy-wide Threats:** As the global Escalation Level rises, severe vanilla Xsotan attack swarms have an increased chance to converge on all online players simultaneously.

@@ -28,18 +28,19 @@ A massive expansion introduced in v2.0.0, the Vault provides a complete suite of
 - `cosmicvaultmission.lua`: Streamlined creation and injection of custom missions into native Bulletin Boards without overriding station logic.
 - `cosmicvaultprogression.lua`: Standardized custom XP, levels, and skill-tree perks synced securely across client and server.
 - `cosmicvaultfleet.lua`: Safe command injection for pushing complex AI orders (patrol, escort, mine) without hard overriding `craftorders.lua`.
-- `cosmicvaultfaction.lua`: A revolutionary API to bypass Avorion's hardcoded UI and inject Custom Faction Traits natively into the diplomacy window!
+- `cosmicvaultfaction.lua`: A revolutionary API to bypass Avorion's hardcoded UI and inject Custom Faction Traits natively into the diplomacy window, as well as safely mirror relationship changes to Player Alliances without crashing.
 - `cosmicvaultgoods.lua`: Safely inject custom Trade Goods (with properties like illegal, dangerous) directly into the 5 global economy arrays without overwriting the hardcoded `goods.lua`.
 - `cosmicvaultloot.lua`: Hook into native destruction sequences to drop custom loot natively.
 - `cosmicvaultblueprint.lua`: Safely load and dynamically spawn custom XML ships, stations, and custom turrets with native AI and crew generation.
 - `cosmicvaultstation.lua`: Safely append custom dialogue or interaction tabs to vanilla stations cleanly.
 - `cosmicvaultevents.lua`: A server-safe timer for tracking galaxy-wide events (e.g. "Xsotan Invasions") that persist across server reboots.
 - `cosmicvaultbuffs.lua`: Safely inject temporary stat modifiers (Speed, Shields, Damage) directly onto ships via tiny, self-terminating scripts. Also allows persistent tracking of global faction-wide buff tiers across the galaxy.
-- `cosmicvaultterritory.lua`: Native background mathematical border shifting and background physical station generation for native, dynamic AI faction expansion.
+- `cosmicvaultterritory.lua`: Native background mathematical border shifting and background physical station generation for native, dynamic AI faction expansion. Securely tracks absolute `startTime` for synchronized HUD integration across client bounds.
 - `cosmicvaultcombat.lua`: Exposes `applyDoT` and native logic to render floating combat text for DOTs dynamically.
 - `cosmicvaultscaling.lua`: Dynamic native OM/Volume math for spawning accurately scaled invasion fleets matching defender strength.
 - `cosmicvaultanomalies.lua`: Seamless API to inject persistent, interactive points-of-interest (POIs) natively into sectors.
-- `cosmicvaultweather.lua`: Global Subspace Weather API allowing mods to natively trigger or clear localized environmental hazards (EMP storms, radiation, etc) combined with seamless UI integration.
+- `cv_weather_controller.lua`: Global Subspace Weather API allowing mods to natively trigger or clear localized environmental hazards (EMP storms, radiation, etc) combined with seamless UI integration via `addSectorProblem()`.
+- `cv_weather_generator.lua`: Defines all standard weather hazards, mapping keys to native Avorion icons, descriptions, and dynamic `isShipPrepared` protection callbacks.
 
 **Why it matters:**
 Modders no longer need to destructively overwrite vanilla code (which causes huge mod conflicts). They can just drop in these APIs and call them directly, keeping their mods lightweight and 100% compatible with the rest of the community.
@@ -128,15 +129,14 @@ Provides native UI layout tools that allow developers to design complex interfac
 
 </details>
 
-### 3) Shared Configuration Baseline (MCM)
+### 3) Shared Configuration Baseline (CCM)
 
 <details>
 <summary><b>Click to expand details</b></summary>
 
-**Primary files:**
+**Primary file:**
 
-- `modconfig.lua`
-- `modinfo.lua`
+- `ccm.lua`
 
 **What it does:**
 Provides a base configuration schema for shared Cosmic-level utility controls.
@@ -451,8 +451,10 @@ All deep lore, stat blocks, and dynamic recipes have been fully integrated into 
 ---
 
 ### Cosmic Configuration Menu (CCM) & Keybinds
-As of v3.0.0, the Cosmic Vault introduces a fully standalone, 3-column UI Mod Configuration Menu (CCM). Modders can effortlessly expose their settings and keybinds to players.
+As of v3.0.0, the Cosmic Vault introduces a fully standalone, 3-column UI Cosmic Configuration Menu (CCM). Modders can effortlessly expose their settings and keybinds to players.
 - **Dynamic Hotkeys:** Fully supports modifier keys (CTRL, ALT, SHIFT).
+- **Intelligent Input Safeties:** The keybind engine now actively respects Avorion's native UI focus state (`checkInputFocus()`), securely preventing any hotkeys from triggering or bleeding through while a player is typing in the chat or text boxes.
+- **Clean Unbinding:** Players can seamlessly unbind their configured hotkeys using the `Delete` or `Backspace` keys, cleanly avoiding Avorion's hardcoded engine-level `Escape` behavior.
 - **Reset Functionality:** Every single configuration option natively receives an `anticlockwise-rotation` reset button to instantly restore schema defaults.
 
 ## Faction Economy

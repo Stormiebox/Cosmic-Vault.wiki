@@ -272,6 +272,9 @@ Safely manages mathematical territory expansion and station flips without trigge
 > [!NOTE]
 > **Station Flip Queue:** Due to engine limits in Avorion 2.0+, stations in unloaded offline sectors cannot be physically flipped. The Territory API safely bypasses this by placing territory conquests into a global deferred queue. The actual station ownership transfer executes instantaneously the next time any player loads into that sector natively.
 
+> [!TIP]
+> **Precise Siege Progress:** The `setContestedZone()` API automatically injects an absolute `startTime` property (using `Server().unpausedRuntime`) into the serialized background simulation state. Client-side scripts like `cw_battlefieldhud.lua` can pass `zone.startTime` from the server down to the client to render 100% mathematically accurate siege progress bars even for players who join hours late.
+
 ```lua
 local CosmicVaultTerritory = include("cosmicvaultterritory")
 
@@ -282,13 +285,29 @@ CosmicVaultTerritory.setContestedZone(x, y, 2, 3, 60)
 CosmicVaultTerritory.expandToSector(x, y, factionIndex, isPirate)
 ```
 
-### 🧩 24. Framework Core API (`cosmicvaultframework.lua`)
+### 🧩 25. Framework Core API (`cosmicvaultframework.lua`)
 The internal state machine and bootstrapper for all vault APIs. Generally not interacted with directly, but handles dependency injection.
+
+### 🤝 26. Faction & Diplomacy API (`cosmicvaultfaction.lua`)
+Safely manages faction properties and diplomacies, specifically designed to safely mirror reputation gains to player alliances without causing crashes or double-penalties. It also features a custom semantic trait registry (like "Aggressive" or "Industrial") for other mods to interact with vanilla factions.
+```lua
+local CosmicVaultFaction = include("cosmicvaultfaction")
+
+-- Safely applies -5000 relations to player/faction and cleanly mirrors it to their alliance if applicable
+CosmicVaultFaction.changeRelations(player.index, targetFaction.index, -5000)
+
+-- Register and assign a custom trait for cross-mod synergy
+CosmicVaultFaction.registerCustomTrait("industrial", "Industrial", {"Produces more goods"})
+CosmicVaultFaction.setTrait(factionIndex, "industrial", true)
+if CosmicVaultFaction.getTrait(factionIndex, "industrial") then
+    -- Do something specific for industrial factions
+end
+```
 
 
 ---
 
-### 🎮 25. Mod Configuration Menu (CCM) Keybind API (`ccm.lua` & `ccm_keycodes.lua`)
+### 🎮 27. Cosmic Configuration Menu (CCM) Keybind API (`ccm.lua` & `ccm_keycodes.lua`)
 Provides a native, user-configurable keybind framework fully integrated into the UI.
 ```lua
 local cvcfg = ccm.bind("CosmicVault")
@@ -296,9 +315,9 @@ if cvcfg.isKeyComboDown("hotkeyCodex") then
     -- Execute action when ALT+P (default) is pressed
 end
 ```
-You can register keybinds dynamically by using `type = "keybind"` in your `ccm.register` options array!
+You can register keybinds dynamically by using `type = "keybind"` in your `ccm.register` options array! The API automatically filters out inputs while players are typing in chat, and natively supports user-friendly unbinding via the `Delete` and `Backspace` keys.
 
-### 🌾 26. Economy Famine API (`cosmicvaulteconomy.lua`)
+### 🌾 28. Economy Famine API (`cosmicvaulteconomy.lua`)
 Exposes `addFamineScore` and `getFamineLevel` to track faction starvation, creating dynamic resource shortages and inflation across an entire empire's territory.
 ```lua
 local CosmicVaultEconomy = include("cosmicvaulteconomy")
@@ -306,11 +325,22 @@ CosmicVaultEconomy.addFamineScore(factionIndex, 500)
 local severity = CosmicVaultEconomy.getFamineLevel(factionIndex)
 ```
 
-### 🌌 27. Anomalies API (`cosmicvaultanomalies.lua`)
+### 🛠️ 29. Anomalies API (`cosmicvaultanomalies.lua`)
 Exposes logic for generating permanent, interactive points of interest natively.
 ```lua
 local CosmicVaultAnomalies = include("cosmicvaultanomalies")
 CosmicVaultAnomalies.spawnAnomaly(x, y, "Void_Rupture")
+```
+
+### 🛠️ 30. Subspace Weather API (`cv_weather_controller.lua`)
+Exposes logic for safely attaching dynamic, localized environmental hazards (EMP storms, radiation, etc) to a sector, combined with seamless UI integration natively through Avorion's problem system.
+
+> [!TIP]
+> Do not attempt to use `Sector():addScript()` manually for weather, use the vault API `addScriptOnce` to prevent duplicated hazards on server restarts. Modders can review `cv_weather_generator.lua` to easily inject their own custom hazards with dynamically linked descriptions and UI icons.
+
+```lua
+-- Attach Dark Matter Fog to the current sector indefinitely (-1 duration)
+Sector():addScriptOnce("data/scripts/sector/cv_weather_controller.lua", "DarkMatterFog", -1)
 ```
 
 ## 10. Library Development Best Practices & Rogue Globals

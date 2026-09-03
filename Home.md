@@ -1,4 +1,4 @@
-<img width="1200" height="400" alt="GitHubWiki_CV_Thumb2" src="https://github.com/user-attachments/assets/1419bb37-a0c4-4b3e-8edf-6070a6d4ecaa" />
+<img width="1200" height="400" alt="GitHubWiki_CV_Thumb" src="https://github.com/user-attachments/assets/69448497-fb5e-4649-a098-df7536bff7e4" />
 
 # Welcome to the Cosmic Vault Wiki
 

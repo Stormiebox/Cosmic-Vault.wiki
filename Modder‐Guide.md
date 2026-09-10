@@ -129,6 +129,13 @@ cvf.registerCustomTrait(
 cvf.setTrait(faction.index, "industrial", 1.0)
 ```
 
+**Generic Per-Actor Resource Ledger (v4.0.0):** a "banked resource against a specific faction" primitive — Intel, favor, reputation, anything shaped like it. `actor` is anything supporting `getValue`/`setValue`: a `Player()` for a per-player ledger, or an `Alliance()` to pool it across an Alliance's members. `ledgerKey` namespaces the resource so multiple mods/mechanics can safely share one actor.
+```lua
+cvf.grantLedger(player, targetFactionIndex, "intel", 25)      -- server-only
+local balance = cvf.getLedger(player, targetFactionIndex, "intel")
+local spent = cvf.spendLedger(player, targetFactionIndex, "intel", 50)  -- false if insufficient balance
+```
+
 ### 🖥️ 4. Cosmic UI Components (`cosmicvaultui.lua`)
 Triggers cinematic screen overlays and banners, and provides flexible UI partitions, without writing a custom renderer.
 ```lua
@@ -200,6 +207,20 @@ CosmicVaultMission.failMission(missionId)
 
 -- Grants physical item templates to the player upon success
 CosmicVaultMission.grantItemReward(itemTemplate, amount)
+```
+
+**Extended bulletin builder (v4.0.0):** a superset of `createBulletin()` for when you need `formatArguments` (dynamic reward-text substitution) or `onAccept` (an inline accept-time script) — the original's fixed parameter list doesn't support either. Fully additive; `createBulletin()` is unchanged.
+```lua
+local bulletin = CosmicVaultMission.createBulletinEx({
+    title = "Bounty Target", description = "Kill the pirate lord", difficulty = "Hard",
+    rewardText = "¢${reward}", scriptPath = "script.lua",
+    args = { { reward = rewardStruct } },
+    formatArguments = { reward = createMonetaryString(rewardCredits) },
+    onAccept = [[
+        local self, player = ...
+        player:sendChatMessage("Bounty Board", 0, "Good hunting."%_T)
+    ]]
+})
 ```
 
 ### ⚖️ 11. Dynamic Scaling API (`cosmicvaultscaling.lua`)
@@ -298,6 +319,8 @@ CosmicVaultBuffs.removePermanentBaseMultiplier(entityId, "Damage")
 ```
 Before v3.5.0, `removePermanentFactor`/`removePermanentBaseMultiplier` called engine methods that don't exist, and the `apply`/`add` functions threw away the bonus key needed to remove anything even after that was fixed. Permanent buffs could be applied but never removed, and reapplying one stacked indefinitely. Removal is now tracked per entity/stat and is safe to call repeatedly.
 
+**As of v3.6.0:** if you call `applyBuff` with a `buffId` on the standard `refreshBuff` fails → `applyBuff` pattern (see Cosmic Overhaul's `captainelitetraits.lua` for the reference implementation), be aware it now enforces a 15-second cooldown per `(entity, buffId)` — a second `applyBuff` call for the same id within that window is silently ignored rather than attempting another attach. This exists to stop a poll loop from retrying an attach every cycle if it's failing for reasons outside this API's control; it does not affect id-less calls (no retry loop is possible without an id to refresh against) and is cleared immediately by a successful `refreshBuff` or an explicit `terminateBuff`.
+
 ### 🔥 20. Combat & DoTs API (`cosmicvaultcombat.lua`)
 Renders floating combat text and applies Damage-over-Time effects.
 ```lua
@@ -358,6 +381,13 @@ CosmicVaultTerritory.setContestedZone(x, y, 2, 3, 60)
 
 -- Dynamically generate a new outpost or pirate base in empty space without crashing the server.
 CosmicVaultTerritory.expandToSector(x, y, factionIndex, isPirate)
+
+-- Find where faction 2's and faction 3's territory actually meet, within 15 sectors of the
+-- midpoint between their home sectors -- e.g. to highlight a contested frontline on the map.
+local border = CosmicVaultTerritory.getBorderSectors(2, 3, 15)
+for _, sector in pairs(border) do
+    -- sector.x, sector.y
+end
 ```
 
 ### 🧩 25. Framework Core API (`cosmicvaultframework.lua`)
@@ -407,6 +437,24 @@ CosmicVaultEconomy.addFamineScore(factionIndex, 500)
 local severity = CosmicVaultEconomy.getFamineLevel(factionIndex)
 ```
 
+**Relief-applied tracker (v4.0.0):** a running, never-reset total for any score family, not just Famine — generalizes a pattern Cosmic War built for its own Warbonds system (a payout scaling off how a tracked score changed during a holding period, which a player could otherwise game by personally applying the relief action that would guarantee a good outcome). Snapshot the total at the start of a hold, diff it at the end, and back that delta out of your own raw-score comparison.
+```lua
+CosmicVaultEconomy.recordReliefApplied("famine", factionIndex, 20)   -- server-only
+local totalEverApplied = CosmicVaultEconomy.getReliefApplied("famine", factionIndex)
+```
+
+**Passive decay registry (v4.0.0):** register a score family that should drift toward a floor over time; Cosmic Vault has no background loop of its own, so call `tickPassiveDecay` from your own mod's existing update cycle.
+```lua
+CosmicVaultEconomy.registerPassiveDecay("my_corruption_", 5, 0) -- 5/hour toward 0
+-- inside your own mod's background update(timeStep):
+CosmicVaultEconomy.tickPassiveDecay("my_corruption_", factionIndex, timeStep)
+```
+
+**Galactic Hostility Index (v4.0.0):** a soft read of the sum of every AI faction's current War Heat, published by Cosmic War if installed. Returns 0 if Cosmic War isn't installed or hasn't published one yet — no hard dependency required.
+```lua
+local hostility = CosmicVaultEconomy.getGalacticHostilityIndex()
+```
+
 ### 🛠️ 29. Anomalies API (`cosmicvaultanomalies.lua`)
 Exposes logic for generating permanent, interactive points of interest.
 ```lua
@@ -426,5 +474,113 @@ Exposes logic for attaching dynamic, localized environmental hazards (EMP storms
 -- Attach Dark Matter Fog to the current sector indefinitely (-1 duration)
 Sector():addScriptOnce("data/scripts/sector/cv_weather_controller.lua", "DarkMatterFog", -1)
 ```
+
+### 🧰 31. UI Kit API (`cosmicvaultuikit.lua`)
+Shared player-window tab building blocks in the visual style Cosmic Overhaul's Command Center and Factory Overview tabs already established: a two-row header layout, a sortable ListBoxEx-backed table, and a canonical status-color palette. Client-only.
+
+```lua
+local UIKit = include("cosmicvaultuikit")
+
+-- Two-row header (title/totals row, then a controls row), with room reserved for a
+-- sortable column-button strip at the bottom -- the exact arithmetic three different
+-- Cosmic Overhaul files got wrong independently before this existed.
+local layout = UIKit.createHeaderLayout(tab, { rows = { {fraction = 0.4}, {fraction = 0.4} } })
+tab:createLabel(layout.rows[1], "My Tab"%_t, 20)
+
+-- Sortable table. IMPORTANT: pass your OWN namespace table first (MyMod below) -- the
+-- engine resolves button/list callbacks against the calling script's own namespace,
+-- never against cosmicvaultuikit's, so this call installs its dispatcher functions
+-- directly onto the table you pass in.
+local table_ = UIKit.createSortableTable(MyMod, tab, layout.contentRect, {
+    { label = "Name"%_t, width = 2, sortValue = function(r) return r.name end, cellText = function(r) return r.name end },
+    { label = "Status"%_t, width = 1, sortValue = function(r) return r.pct end,
+      cellText = function(r) return r.pct.."%" end,
+      cellColor = function(r) return UIKit.statusColorForPercent(r.pct) end },
+}, { sortStripRect = layout.sortStripRect })
+
+table_:setRows(myRowData)
+table_:setSelectionChangedHandler(function(row) -- row is the original data table for the clicked row
+    -- ...
+end)
+```
+
+**Faction dossier tooltip (v4.0.0):** formats a consistent "=== Name ===\nTraits: ...\nRelation: ..." block from already-resolved plain data. Client-only, additive alongside any tab's existing tooltip formatting — not a required migration.
+```lua
+local tooltip = UIKit.buildFactionTooltip({
+    name = faction.name,
+    traits = "Aggressive, Mercantile",
+    relationText = "Friendly (12000)",
+    extraLines = { "Famine Score: 60", "Your Intel: 50 (spend 50 via /cosmicwarintel)" }
+})
+```
+
+**Dossier panel (v4.0.0):** a labeled key/value detail panel — the companion to a sortable table (above): select a row, show its full detail alongside. Rows are a fixed pool toggled by `setData()`, not recreated per refresh — same reasoning as the sortable table's own row reuse. Client-only.
+```lua
+-- Build once, alongside your table:
+local dossier = UIKit.createDossierPanel(tab, dossierRect, { maxRows = 10 })
+
+-- Then refresh it whenever the selected row changes:
+dossier:setData({
+    title = faction.name,
+    rows = {
+        { label = "Trait"%_t, value = "Warmonger"%_t, tooltip = "Highly aggressive and eager to declare war."%_t }, -- tooltip is optional, set on both the label and value/bar cells
+        { label = "War Heat"%_t, bar = heat, color = UIKit.statusColorForPercent(heat * 100, { invert = true }) },
+        { label = "Famine"%_t, value = "Critical"%_t, color = UIKit.STATUS_COLORS.red },
+    }
+})
+```
+
+### 🗂️ 32. Settings Schema API (`cosmicvaultsettingsschema.lua`)
+A schema-driven convenience layer over `cosmicvaultplayersettings.lua`: define a mod's settings once (`key`, `default`, `type`) and get validated get/set/reset instead of hand-plumbing each setting through 2-3 places.
+
+```lua
+local Schema = include("cosmicvaultsettingsschema")
+local mySettings = Schema.define("MyMod_HUD", {
+    { key = "Enabled", default = true, type = "bool" },
+    { key = "Opacity", default = 0.0, type = "number" },
+})
+
+-- Server-side (an RPC handler, a background script):
+mySettings:set(player, "Enabled", false)
+local all = mySettings:getAll(player)
+
+-- Client-side (a HUD render loop reading its own local player's settings):
+local enabled = mySettings:getLocal("Enabled")
+```
+
+> [!WARNING]
+> `get`/`set`/`getAll`/`resetToDefaults` are server-only, same restriction as the `cosmicvaultplayersettings.lua` they're built on. `getLocal` is the client-side path, and it deliberately does NOT go through `cosmicvaultplayersettings.lua` at all — see the doc comment at the top of `cosmicvaultsettingsschema.lua` for a real, still-unresolved discrepancy between that file's stated client-crash restriction (WIKI.md section 10) and Cosmic Overhaul's own shipped `resourcedisplay.lua`, which has safely called the equivalent bare `Player():getValue()` client-side across multiple releases. Read that note before assuming either side of this module is bulletproof.
+
+### 🗂️ 33. Upgrade Categories API (`cosmicvaultupgradecategories.lua`)
+Shared registry sorting an upgrade system script into Military/Civilian/Misc, so a category-based shop UI (Cosmic Overhaul's split Equipment Dock tabs, for one) doesn't need its own hand-maintained lookup table. Server and client safe — plain data, no engine calls.
+
+```lua
+local UpgradeCategories = include("cosmicvaultupgradecategories")
+
+-- Register your own mod's upgrade systems once, wherever they're defined:
+UpgradeCategories.registerCategory("data/scripts/systems/myShieldSystem.lua", UpgradeCategories.Category.Military)
+
+-- A shop UI reads categories back to sort its stock:
+local category = UpgradeCategories.getCategory("data/scripts/systems/myShieldSystem.lua")
+local militaryScripts = UpgradeCategories.getScriptsOfCategory(UpgradeCategories.Category.Military)
+```
+
+> [!NOTE]
+> All 25 vanilla-generatable upgrade systems are pre-registered — cross-referenced against the actual `scripts` table in vanilla's own `data/scripts/lib/upgradegenerator.lua`, not the `systems/` folder listing (which also holds quest-locked and Behemoth-exclusive items a normal shop never generates). An unregistered script — a not-yet-updated mod, or an external Workshop mod's own custom system — defaults to Misc via `getCategory` rather than being dropped from every category tab.
+
+### ⚔️ 34. Faction Conflict Scoreboard API (`cosmicvaultconflict.lua`)
+A generic "who's winning this fight between two factions" combined score, new in v4.0.0. Built after Cosmic War's own War Score & Attrition system proved the idea out — this is separate, general-purpose infrastructure for any OTHER Cosmic mod (or a future Cosmic War mechanic) that wants a shared conflict score without War's specific per-category weighting/capping rules.
+
+```lua
+local Conflict = include("cosmicvaultconflict")
+
+Conflict.recordEvent(factionAIndex, factionBIndex, 1)     -- +1 favors factionA
+Conflict.recordEvent(factionAIndex, factionBIndex, -25)   -- -25 favors factionB
+local score = Conflict.getScore(factionAIndex, factionBIndex)  -- positive = A ahead
+Conflict.resetScore(factionAIndex, factionBIndex)         -- once a conflict resolves
+```
+
+> [!NOTE]
+> Cosmic War's own `getWarScore()` (`cosmicwarbridge.lua`) does NOT run on this — it needs an independent cap on just its kills component that a single combined score can't represent, and migrating working, already-verified logic just to share this primitive wasn't worth the risk. If your mod's conflict-scoring needs are similarly asymmetric, this primitive may not fit either; it's built for the common "one number, both directions" case.
 
 For how these APIs interact with sister mods (Cosmic War, Cosmic Chronicles) when they're installed alongside Cosmic Vault, see `WIKI.md`'s Cross-Mod Synergy section.

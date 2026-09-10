@@ -1,7 +1,7 @@
 # 🌌 Cosmic Vault — Modder Guide
 
 ![Version](https://img.shields.io/badge/version-4.0.0-6f42c1?style=flat-square)
-![Avorion](https://img.shields.io/badge/Avorion-1.0--5.0-2f81f7?style=flat-square)
+![Avorion](https://img.shields.io/badge/Avorion-2.5.13-2f81f7?style=flat-square)
 
 Technical reference for modders building on top of Cosmic Vault's shared systems: architecture rules that will crash your mod if you ignore them, function signatures, and code examples for every public API.
 

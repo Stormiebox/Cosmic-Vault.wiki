@@ -318,6 +318,6 @@ Since then, Vault has kept growing alongside the Core 4's own needs: v3.6.0 adde
 
 <div align="center">
 
-[⬆ Back to top](#-cosmic-vault--wiki) · [🌌 README](README.md) · [🔧 Modder Guide](MODDER_GUIDE.md)
+[⬆ Back to top](https://github.com/Stormiebox/Cosmic-Vault/wiki/Features) · [🌌 README](https://github.com/Stormiebox/Cosmic-Vault) · [🔧 Modder Guide](https://github.com/Stormiebox/Cosmic-Vault/wiki/Modder%E2%80%90Guide)
 
 </div>

@@ -1,6 +1,6 @@
 # ⚙️ Cosmic Vault — Wiki
 
-Technical reference for **Cosmic Vault**, the shared foundation layer of the **Cosmic** mod series. This document covers every system the Vault exposes: what it does, which files implement it, and what changed in the most recent stabilization pass (v3.5.0).
+Technical reference for **Cosmic Vault**, the shared foundation layer of the **Cosmic** mod series.
 
 Cosmic Vault centralizes reusable code, configuration patterns, and shared assets so the other Cosmic mods can avoid duplicate implementations, stay behavior-consistent, and integrate without extra maintenance cost. If you're building a mod on top of these APIs rather than just reading about them, see `MODDER_GUIDE.md` instead — it has code examples and function signatures.
 

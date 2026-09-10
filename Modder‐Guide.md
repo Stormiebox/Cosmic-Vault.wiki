@@ -618,6 +618,6 @@ For how these APIs interact with sister mods (Cosmic War, Cosmic Chronicles) whe
 
 <div align="center">
 
-[⬆ Back to top](#-cosmic-vault--modder-guide) · [🌌 README](README.md) · [⚙️ Wiki](WIKI.md)
+[⬆ Back to top](https://github.com/Stormiebox/Cosmic-Vault) · [🌌 README](https://github.com/Stormiebox/Cosmic-Vault) · [⚙️ Wiki](https://github.com/Stormiebox/Cosmic-Vault/wiki/Features)
 
 </div>

@@ -1,6 +1,6 @@
 # 🌌 Cosmic Vault — Modder Guide
 
-![Version](https://img.shields.io/badge/version-4.0.0-6f42c1?style=flat-square)
+![Version](https://img.shields.io/badge/version-4.1.0-6f42c1?style=flat-square)
 ![Avorion](https://img.shields.io/badge/Avorion-2.5.13-2f81f7?style=flat-square)
 
 Technical reference for modders building on top of Cosmic Vault's shared systems: architecture rules that will crash your mod if you ignore them, function signatures, and code examples for every public API.
@@ -94,7 +94,7 @@ Technical reference for modders building on top of Cosmic Vault's shared systems
 
 > [!NOTE]
 > **Cosmic Vault Runs Standalone**
-> Every `include()` inside Cosmic Vault that reaches into a sister mod's files — the Cosmic War economy bridge, the three sister config menus (Overhaul/War/Ascendancy), and Chronicles' Famine Relief Cache spawn — is wrapped in `pcall` as of v3.5.0. A Vault-only install, or Vault plus a subset of the Core 4, simply skips those cross-mod hooks instead of crashing. If you build a similar cross-mod hook in your own mod, follow the same pattern: `pcall(include, "someOtherModsLib")` rather than a bare `include()`.
+> Every `include()` inside Cosmic Vault that reaches into a sister mod's files — the Cosmic War economy bridge and the three sister config menus (Overhaul/War/Ascendancy) — is wrapped in `pcall` as of v3.5.0. A Vault-only install, or Vault plus a subset of the Core 4, simply skips those cross-mod hooks instead of crashing. If you build a similar cross-mod hook in your own mod, follow the same pattern: `pcall(include, "someOtherModsLib")` rather than a bare `include()`.
 ---
 
 ## 📑 The API Library
@@ -108,27 +108,53 @@ local isEnabled = PlayerSettings.get(Player(), "MyMod", "FeatureEnabled", true)
 ```
 
 ### 📰 2. Galactic News API (`cosmicvaultnews.lua`)
-Publish news articles into the centralized server-wide buffer, which broadcasts to all connected clients.
+Publish versioned facts into the server-owned feed. Stable event IDs make retries idempotent, while revision checks prevent one publisher from overwriting another publisher's story or applying a stale update.
 ```lua
 local CosmicVaultNews = include("cosmicvaultnews")
 if onServer() then
-    CosmicVaultNews.publishArticle({
-        title = "Crisis",
-        category = "War",
-        content = "Invasion!",
-        breaking = true, -- optional; coerced to a real boolean as of v3.5.0
+    CosmicVaultNews.RegisterPublisher({
+        schemaVersion = 1,
+        publisherId = "my_mod",
+        displayName = "My Mod",
+        shortName = "MY",
+        color = {r = 0.4, g = 0.8, b = 1.0},
+    })
+
+    local article, err, created = CosmicVaultNews.Publish({
+        schemaVersion = 2,
+        publisherId = "my_mod",
+        eventId = "invasion:-12:8:42",
+        threadId = "war:12:19",
+        eventType = "my_mod.invasion.started",
+        topic = "conflict",
+        category = "War Update",
+        severity = "critical",
+        breaking = true,
+        title = "Invasion Confirmed",
+        content = "A verified invasion has begun in sector [-12:8].",
+        location = {x = -12, y = 8, radius = 0},
+        audience = {mode = "galaxy"},
+        provenance = {recordType = "my_event_v1", recordId = "42", sourceRevision = 3},
     })
 end
 ```
-`breaking` defaults to `false` and marks an article as worth interrupting the player for — a dedicated UI banner, an immediate chat alert, whatever the consuming UI decides to do with it. As of v3.5.0 the API normalizes whatever you pass into a real `true`/`false`, so a consuming UI can trust the field's type rather than treating any truthy value as breaking. Reserve it for genuinely rare events; a breaking article every few minutes defeats the point.
+Use `Update(articleId, publisherId, expectedRevision, patch)` for a developing report and `Resolve(articleId, publisherId, expectedRevision, resolution)` for its outcome. Keep `publisherId`, `eventId`, and `threadId` stable. The manager rejects non-serializable values, so convert engine objects such as `Entity`, `Faction`, `Uuid`, `Color`, and `NamedFormat` into strings or numbers before publishing.
 
-`CosmicVaultNews.getPublishedNews()` was a documented stub through v3.4.x — present, but returned nothing useful. As of v3.5.0 it's implemented and works from any server-side script:
+Queries are server-only and cursor-based:
 ```lua
 if onServer() then
-    local articles = CosmicVaultNews.getPublishedNews() -- returns the live article list
+    local page, err = CosmicVaultNews.Query({
+        pageSize = 30,
+        beforeSequence = nil,
+        topics = {conflict = true},
+        states = {active = true},
+        audiencePlayerIndex = Player().index,
+    })
 end
 ```
-It's still server-only. There's no synchronous client/server call in Avorion, so a client can't call this directly — request a sync with `invokeServerFunction()` and receive the result back through `invokeClientFunction()`, the same pattern Cosmic Chronicles' News Board already uses.
+`page.items`, `page.nextCursor`, `page.hasMore`, `page.feedRevision`, and `page.latestSequence` are defensive snapshots. `onCosmicVaultNewsChanged(feedRevision, articleId, changeType)` only announces that data changed; query after the callback returns.
+
+The lowercase `publishArticle(article)` and `getPublishedNews()` wrappers remain for old publishers. They use the v2 store but cannot provide a strong developing-story identity unless the caller supplies the v2 fields.
 
 ### 🗃️ 3. Faction API & Custom Traits (`cosmicvaultfaction.lua`)
 A cached list of generated factions, plus an API for injecting custom faction traits into the vanilla diplomacy window without touching Avorion's hardcoded UI.
@@ -191,6 +217,24 @@ CosmicVaultData.SetTable(entity, "MyCustomData", {isBoss = true})
 CosmicVaultData.AddTag(entity, "VIP_Target")
 ```
 
+For durable state-machine records, use the versioned record API. It JSON-encodes the table because
+Avorion custom values accept scalar values, not Lua tables:
+
+```lua
+local saved, err = CosmicVaultData.SetRecord(Server(), "my_record_v1", {
+    schemaVersion = 1,
+    revision = 0,
+    state = "pending"
+})
+
+local record, readError = CosmicVaultData.GetRecord(Server(), "my_record_v1", 1)
+```
+
+`SetRecord(actor, key, record)` requires a numeric `schemaVersion`, rejects cyclic/functions/userdata,
+and supports any verified Server, Player, Alliance, Faction, or Entity actor with `getValue`/`setValue`.
+`GetRecord(actor, key, expectedVersion)` distinguishes `missing`, `corrupt`, and
+`unsupported_version`. Existing `SetTable` and `GetTable` behavior is unchanged.
+
 ### ⚔️ 7. Arsenal API (`cosmicvaultarsenal.lua`)
 Generates properly balanced, custom `Weapon`/`InventoryTurret` objects dynamically.
 ```lua
@@ -198,6 +242,21 @@ local CosmicVaultArsenal = include("cosmicvaultarsenal")
 local turret = CosmicVaultArsenal.GenerateTurret({rarity = Rarity(RarityType.Legendary), weaponType = WeaponType.Bolter, damage = 500})
 ```
 As of v3.5.0, `rarity` and `material` are written to the generated `Weapon` object and actually take effect — earlier versions wrote them to `InventoryTurret` instead, which silently discards both since they're read-only there. **`weaponType` still does nothing.** It isn't wired to anything the engine reads; giving a weapon a real per-type identity (Bolter vs. Laser vs. Cannon, etc.) needs the manual physics setup vanilla's own `weapongenerator.lua` does — `Weapon:setProjectile()`/`:setBeam()`, `fireDelay`, `pvelocity`, and related fields — which this helper doesn't implement. Pass it if you like for readability, but don't expect it to change the result.
+
+When the weapon type must be genuine, use `GenerateTypedTurret(config)`. This validates the type
+against vanilla `turretgenerator.lua` and delegates to its seeded typed dispatcher:
+
+```lua
+local turret, err = CosmicVaultArsenal.GenerateTypedTurret({
+    seed = Seed(12345), weaponType = WeaponType.Laser,
+    dps = 250000, tech = 52,
+    rarity = Rarity(RarityType.Legendary),
+    material = Material(MaterialType.Avorion), coaxialAllowed = true
+})
+```
+
+Unsupported weapon types and invalid configuration return `nil, error`. `GenerateTurret` remains
+available with its original behavior.
 
 ### 💹 8. Economy API (`cosmicvaulteconomy.lua` & `cosmicvaultgoods.lua`)
 Reads live market data, broadcasts economic events, and injects custom trade goods into the five global vanilla economy arrays.
@@ -216,6 +275,26 @@ CosmicVaultEconomy.TriggerMarketEvent("Processors", 150, -50, 10, "boom")
 -- Register dynamic price fluctuations
 CosmicVaultEconomy.registerPriceHook("Contraband", "mymod.lua", "onCalculateContrabandPrice")
 ```
+
+`TriggerMarketEvent` remains compatible and now starts a persistent event. New code can control the
+full lifecycle directly:
+
+```lua
+local event, err = CosmicVaultEconomy.StartMarketEvent({
+    sourceId = "my_factory", goodName = "Processors",
+    x = 150, y = -50, radius = 10, eventType = "boom",
+    duration = 1800, notify = false
+})
+local current = CosmicVaultEconomy.GetMarketEvent(event.eventId)
+local delta = CosmicVaultEconomy.GetMarketPriceDelta("Processors", 151, -50,
+    Server().unpausedRuntime)
+CosmicVaultEconomy.EndMarketEvent(event.eventId, "source_removed")
+```
+
+Boom and crash default to `+0.10` and `-0.10`. The default duration is 30 minutes. A repeated event
+from the same source and scope refreshes instead of stacking; distinct overlapping events combine,
+with the final price delta clamped to vanilla's `-0.30` to `+0.30` range. `notify = false` suppresses
+only the broadcast.
 
 ### 🏴‍☠️ 9. Encounter API (`cosmicvaultencounter.lua`)
 Injects custom ambushes or anomalies when a player enters a sector.
@@ -373,31 +452,49 @@ CosmicVaultDebug.log("System initialized successfully in 12ms.")
 ```
 
 ### 💬 23. Dialogue API (`cosmicvaultdialogue.lua`)
-A wrapper for native NPC conversation branching and contextual random lines without needing explicit file overrides.
-
-> [!TIP]
-> **Contextual Dialogue Conditions:** When registering a dialogue line, you can provide a `conditions` table. The API will automatically filter out invalid dialogues based on the provided context.
-> Supported conditions:
-> - `minWarHeat` / `maxWarHeat` (number)
-> - `minReputation` / `maxReputation` (number)
-> - `minDistanceToCenter` / `maxDistanceToCenter` (number)
-> - `factionTrait` (string)
-> - `stationType` (string)
-
+The v2 catalog is owned by one server manager, so entries registered in a galaxy script remain visible to player, sector, and entity scripts running in other Lua VMs.
 ```lua
 local CosmicVaultDialogue = include("cosmicvaultdialogue")
-CosmicVaultDialogue.registerLine({
-    category = "greeting_hostile",
-    text = "You've got some nerve showing up here.",
-    conditions = { maxReputation = -10000 }
+CosmicVaultDialogue.RegisterPublisher({
+    schemaVersion = 1,
+    publisherId = "my_mod",
+    displayName = "My Mod",
+    shortName = "MY",
+    color = {r = 0.4, g = 0.8, b = 1.0},
+})
+
+CosmicVaultDialogue.RegisterEntries("my_mod", {{
+    schemaVersion = 2,
+    lineId = "my_mod:rumor:blockade-01",
+    category = "rumor",
+    text = "Freighters are avoiding the eastern gate.",
+    weight = 1,
+    tags = {"station", "conflict"},
+    conditions = {
+        minWarHeat = 40,
+        stationTypes = {tradingpost = true},
+        topics = {conflict = true},
+    },
+}})
+
+local result, err = CosmicVaultDialogue.Query("rumor", {
+    warHeat = 72,
+    stationType = "tradingpost",
+    topics = {conflict = true},
+}, {
+    seed = 12345,
+    excludeIds = {"my_mod:rumor:older-line"},
 })
 ```
+Supported numeric ranges cover War Heat, reputation, and distance to center. Set predicates cover station types, faction traits/wealth, publisher IDs, topics, severities, weather types, Eclipse states, and captain classes; `riftActive` is boolean. Unknown predicates, functions, userdata, and metatables are rejected.
+
+The lowercase `registerLine` and `getValidLine` functions remain compatible. New code should keep stable line IDs and save the returned ID when it needs per-player repetition suppression.
 
 ### 🗺️ 24. Territory API (`cosmicvaultterritory.lua`)
 Manages mathematical territory expansion and station flips without triggering the "Sector Alive" performance trap (loading a sector just to flip a station's owner). Includes bindings to `CosmicVaultNews` and functions for background faction generation.
 
 > [!NOTE]
-> **Station Flip Queue (Progressive Materialization):** Due to engine limits in Avorion 2.0+, stations in unloaded offline sectors cannot be physically flipped without using `Galaxy():loadSector()`, which physically spins up the sector thread and causes massive server stutters. The Territory API safely bypasses this using a **Lazy Loading** architecture by placing territory conquests into a global deferred queue (`Server():setValue("CosmicVault_PendingExpansions")`). The actual station ownership transfer happens during the loading screen the next time any player loads into that sector.
+> **Progressive Materialization:** Due to engine limits in Avorion 2.0+, stations in unloaded sectors cannot be physically changed without loading and simulating the sector. The Territory API stores versioned JSON queue records and lets the shared player-entry consumer perform the work when the sector is already loading. Legacy pending strings are imported once and preserved only as migration evidence.
 
 > [!TIP]
 > **Precise Siege Progress:** The `setContestedZone()` API automatically injects an absolute `startTime` property (using `Server().unpausedRuntime`) into the serialized background simulation state. Client-side scripts like `cw_battlefieldhud.lua` can pass `zone.startTime` from the server down to the client to render 100% mathematically accurate siege progress bars even for players who join hours late.
@@ -411,6 +508,24 @@ CosmicVaultTerritory.setContestedZone(x, y, 2, 3, 60)
 -- Dynamically generate a new outpost or pirate base in empty space without crashing the server.
 CosmicVaultTerritory.expandToSector(x, y, factionIndex, isPirate)
 
+-- New durable queue workflow. Coordinates, including negatives, are exact identities.
+local queued = CosmicVaultTerritory.QueueMaterialization("my_kind", x, y, {
+    factionIndex = factionIndex
+})
+local claimed = CosmicVaultTerritory.ClaimMaterialization("my_kind", x, y,
+    "my-worker", 60)
+-- Perform the external work, verify its entity/script/result, then:
+CosmicVaultTerritory.CompleteMaterialization("my_kind", x, y, "my-worker", {
+    entityId = station.id.string
+})
+-- Or retain it with bounded backoff:
+CosmicVaultTerritory.RetryMaterialization("my_kind", x, y, "my-worker",
+    "station_creation_failed", 300)
+-- If the worker persisted an external side effect but cannot prove whether it completed,
+-- stop automatic retries and expose the operation to the repair tooling instead.
+CosmicVaultTerritory.RequireMaterializationRepair("my_kind", x, y, "my-worker",
+    "external_receipt_ambiguous")
+
 -- Find where faction 2's and faction 3's territory actually meet, within 15 sectors of the
 -- midpoint between their home sectors -- e.g. to highlight a contested frontline on the map.
 local border = CosmicVaultTerritory.getBorderSectors(2, 3, 15)
@@ -418,6 +533,15 @@ for _, sector in pairs(border) do
     -- sector.x, sector.y
 end
 ```
+
+`GetMaterialization(kind, x, y)` returns the current record. Identical queue requests coalesce;
+conflicting payloads for the same kind/coordinate return an error and mark the record for repair.
+Claims expire back to `retryable`, work is never removed before verified completion, automatic
+attempts stop at five, and completed tombstones are retained for seven days. `resolveSiege` and
+`expandToSector` remain public compatibility wrappers and enqueue through this lifecycle.
+`RequireMaterializationRepair` is for the unsafe crash window after an external system may already
+have applied its side effect; it deliberately prevents an automatic retry from duplicating that
+effect. `ResolveMaterializationRepair` is the administrator-side resolution hook.
 
 ### 🧩 25. Framework Core API (`cosmicvaultframework.lua`)
 The internal state machine and bootstrapper for all vault APIs. Generally not interacted with directly, but handles dependency injection and strict type-checking.
@@ -493,16 +617,111 @@ CosmicVaultAnomalies.spawnAnomaly(x, y, "PrecursorWreck")
 ```
 Both anomaly types have called `entity:addScriptOnce()` against `data/scripts/entity/cv_anomaly_rift.lua` and `cv_anomaly_wreck.lua` since this API launched in v3.0.0 — but neither file existed until v3.5.0. Anything spawned before that update sat in the sector with no interaction and no behavior attached. Both are now implemented: each offers a one-time Salvage/Channel interaction that drops a scaled reward, then leaves the entity behind as a permanent landmark.
 
-### 🛠️ 30. Subspace Weather API (`cv_weather_controller.lua`)
-Exposes logic for attaching dynamic, localized environmental hazards (EMP storms, radiation, etc.) to a sector, integrated with Avorion's own ship-problem UI system.
+### 🛠️ 30. Environmental Weather and Rift APIs (`cosmicvaultweather.lua`, `cosmicvaultrift.lua`)
 
-> [!TIP]
-> Do not attempt to use `Sector():addScript()` manually for weather, use the vault API `addScriptOnce` to prevent duplicated hazards on server restarts. Modders can review `cosmicvaultweatherdictionary.lua` to add their own custom hazards with linked descriptions and UI icons.
+Cosmic Vault owns a versioned galaxy record for localized environmental conditions. Callers submit
+server-side intent; the Vault attaches and reconciles the loaded-sector controller, applies built-in
+mechanics, and sends each player a coordinate-scoped UI snapshot. Do not attach
+`cv_weather_controller.lua`, `cv_weather_debuff.lua`, or `cv_weather_ui.lua` directly. Those files
+exist only to migrate old attachments.
 
 ```lua
--- Attach Dark Matter Fog to the current sector indefinitely (-1 duration)
-Sector():addScriptOnce("data/scripts/sector/cv_weather_controller.lua", "DarkMatterFog", -1)
+local Weather = include("cosmicvaultweather")
+
+local condition, err = Weather.StartWeather({
+    sourceId = "my-mod:storm:12:-8",
+    weatherType = "IonStorm",
+    x = 12,
+    y = -8,
+    duration = 1800,             -- seconds; use -1 for no automatic expiry
+    conflictPolicy = "reject"    -- or "replace"
+})
+
+if condition then
+    Weather.RefreshWeather(condition.conditionId, 1800)
+    local current = Weather.GetWeather(condition.conditionId)
+    local atCoordinate = Weather.ListWeatherAt(12, -8)
+    Weather.EndWeather(condition.conditionId, "source_removed")
+end
 ```
+
+The public lifecycle is:
+
+- `StartWeather(options)` — creates a deterministic condition or refreshes an identical source.
+- `RefreshWeather(conditionId, duration)` — updates the expiry without changing ownership.
+- `EndWeather(conditionId, reason)` — ends only that condition and leaves a bounded tombstone.
+- `GetWeather(conditionId)` — returns the active record or retained tombstone.
+- `ListWeatherAt(x, y)` — returns every active condition at an exact coordinate.
+- `GetWeatherSnapshot()` — returns the bounded galaxy record for diagnostics.
+
+All calls return `result, nil` on success or `nil, errorCode`. They are server-only. Expected errors
+include `client_context`, `invalid_arguments`, `unknown_type`, `type_conflict`,
+`stacking_conflict`, `corrupt`, `unsupported_version`, and `persistence_failure`.
+
+The built-ins are `IonStorm`, `SolarFlare`, `DarkMatterFog`, and `RiftInstability`. Atmospheric
+weather uses the exclusive `atmosphere` stacking group. Rift instability uses the independent
+`rift` group, so one atmospheric condition and one Rift condition can coexist at the same
+coordinate. A different source in the same group is rejected unless the caller explicitly selects
+`conflictPolicy = "replace"`. The environment UI uses native sector problems, entry warnings, and
+client-only particles and thunder. It never changes persistent sector fog.
+
+External mods can register presentation-only types:
+
+```lua
+local definition, err = Weather.RegisterWeatherType({
+    type = "StaticField",
+    category = "weather",
+    stackingGroup = "static",
+    icon = "data/textures/icons/hazard-sign.png",
+    color = {r = 0.2, g = 0.7, b = 1.0},
+    name = "Static Field",
+    detailedName = "Charged Static Field",
+    description = "Local space is electrically unstable.",
+    chatWarning = "WARNING: Static field detected.",
+    presentationProfile = "ion",
+    mechanicsProfile = "presentation_only"
+})
+```
+
+Custom definitions must contain plain serializable data. Vault does not execute function callbacks
+stored by another script VM, and external types cannot select a built-in mechanics profile. A custom
+presentation profile that Vault does not recognize still receives its sector-problem icon and text
+but no built-in particle pattern. Registering different data under an existing type returns
+`type_conflict` and stores a bounded `repair_required` finding in `GetWeatherSnapshot()`; Vault never
+changes the live definition silently.
+
+The old `triggerStorm`, `clearStorm`, and `getWeatherAt` calls remain compatible. Legacy secure
+weather maps migrate once into `cv_weather_v2`; their original secure evidence is retained. A loaded
+legacy controller submits its remaining duration to the manager and then retires.
+
+Rift presentation uses the same condition lifecycle without requiring the DLC:
+
+```lua
+local Rift = include("cosmicvaultrift")
+local condition, err = Rift.StartRiftHazard({
+    sourceId = "my-mod:rift:12:-8",
+    x = 12, y = -8, duration = -1,
+    conflictPolicy = "reject"
+})
+Rift.EndRiftHazard(condition.conditionId, "rift_closed")
+```
+
+`ReportGuardianDestroyed(eventId, evidence)` and `ReportDeepExtraction(eventId, evidence)` feed the
+separate `cv_rift_escalation_v1` record. Guardian event IDs use `guardian:<entity UUID>`. Deep
+extractions at depth 50 or greater use a player/sector/depth fingerprint. Events are receipted and
+deduplicated. Escalation is `guardianKills + deepExtractions * 0.5`; each point above 10 adds a 5%
+swarm-dispatch chance, capped at 50%. The manager prepares, attaches, and verifies attacks before it
+reduces the counters. Failed attachments retry five times. An interrupted materialization becomes
+`repair_required` rather than repeating an uncertain attack.
+
+The Guardian tracker is now additive and loaded only for already-loaded Rift sectors when Into the
+Rift is installed. Vault no longer replaces vanilla `riftguardian.lua`. Deep extraction still needs
+a small extension at `data/scripts/dlc/rift/lib/riftmissionutility.lua` because the DLC exposes no
+public extraction-success callback; that path remains a documented VFS collision surface.
+
+Spatial Rift anomaly claims use the entity-local `cv_anomaly_rift_claim_v1` record. The reward
+snapshot is stored before any loot drop. A restored `claim_prepared`, corrupt record, or unsupported
+schema becomes visibly `repair_required` and never replays loot automatically.
 
 ### 🧰 31. UI Kit API (`cosmicvaultuikit.lua`)
 Shared player-window tab building blocks in the visual style Cosmic Overhaul's Command Center and Factory Overview tabs already established: a two-row header layout, a sortable ListBoxEx-backed table, and a canonical status-color palette. Client-only.
